@@ -53,6 +53,7 @@ grep -qx '  initrd /boot/uInitrd' "$extlinux"
 grep -qx '  fdt /boot/rk3399-sv-33a6x.dtb' "$extlinux"
 grep -qF "  append root=UUID=$uuid " "$extlinux"
 cmp "$expected_dtb" "$root/boot/rk3399-sv-33a6x.dtb"
+[[ $(fdtget -t s "$root/boot/rk3399-sv-33a6x.dtb" /saradc@ff100000 status) == disabled ]]
 if [[ -n ${8:-} ]]; then
     overlay=$8
     [[ -d "$overlay/etc" ]]
