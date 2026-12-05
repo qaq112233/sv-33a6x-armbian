@@ -62,13 +62,37 @@ if [[ -n ${8:-} ]]; then
         [[ $(stat -c '%a:%u:%g' "$installed") == 644:0:0 ]]
     done < <(find "$overlay/etc" -type f -print0)
     [[ -d "$root/var/lib/logrotate" ]]
+    boot_script="$scripts/../userpatches/bootscripts/boot-rockchip64.cmd"
+    cmp "$boot_script" "$root/boot/boot.cmd"
+    cmp "$boot_script" "$root/usr/share/armbian/boot.cmd"
+    mkimage -l "$root/boot/boot.scr"
+    # Skip the 64-byte legacy U-Boot header and two 4-byte script length entries.
+    cmp --ignore-initial=0:72 "$boot_script" "$root/boot/boot.scr"
+    [[ $(dpkg-divert --root "$root" --truename /etc/logrotate.d/rsyslog) == /etc/sv33a6x-rsyslog.logrotate.dist ]]
+    [[ -s "$root/etc/logrotate.d/rsyslog" && -s "$root/etc/sv33a6x-rsyslog.logrotate.dist" ]]
+    if grep -Eq '/var/log/(kern\.log|syslog)' "$root/etc/logrotate.d/rsyslog"; then
+        echo 'Distribution rsyslog rotation overlaps the board rules' >&2
+        exit 1
+    fi
 fi
-if [[ $networking == network-manager ]]; then
-    nmtui=$(stat -Lc '%a' "$root/usr/bin/nmtui")
-    (( (8#$nmtui & 0111) != 0 ))
-    [[ -L $root/etc/systemd/system/multi-user.target.wants/NetworkManager.service ]]
-    grep -qE '^[[:space:]]+renderer: NetworkManager$' "$root/etc/netplan/00-default-use-network-manager.yaml"
-fi
+case "$networking" in
+    network-manager)
+        nmtui=$(stat -Lc '%a' "$root/usr/bin/nmtui")
+        (( (8#$nmtui & 0111) != 0 ))
+        [[ $(systemctl --root "$root" is-enabled NetworkManager.service) == enabled ]]
+        [[ $(netplan get --root-dir "$root" network.renderer) == NetworkManager ]]
+        ;;
+    systemd-networkd)
+        [[ $(systemctl --root "$root" is-enabled systemd-networkd.service) == enabled ]]
+        [[ $(netplan get --root-dir "$root" network.renderer) == networkd ]]
+        wired=ethernets.all-eth-interfaces
+        [[ $(netplan get --root-dir "$root" "$wired.match.name") == '"e*"' ]]
+        [[ $(netplan get --root-dir "$root" "$wired.dhcp4") == true ]]
+        [[ $(netplan get --root-dir "$root" "$wired.dhcp6") == true ]]
+        ;;
+    '') ;;
+    *) echo "Unknown networking stack: $networking" >&2; exit 1 ;;
+esac
 
 if awk 'BEGIN { RS=""; FS="\n" }
     /^Package: snapd\n/ {

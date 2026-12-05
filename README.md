@@ -23,7 +23,7 @@
 | 仅用缓存内核 | `true`、`false` | `false` |
 | 发布到 Releases | `true`、`false` | `true` |
 
-网络栈为 `auto` 时，Server 使用 NetworkManager，Minimal 使用 systemd-networkd。Minimal 也可以显式选用 NetworkManager。构建会校验镜像中的网络栈和包清单。发布步骤在默认分支上执行。 [Armbian Build One by One](https://github.com/armbian/os/blob/main/.github/workflows/complete-artifact-one-by-one.yml)
+网络栈为 `auto` 时，Server 使用 NetworkManager，Minimal 使用 systemd-networkd。Minimal 也可以显式选用 NetworkManager。构建会校验镜像中的网络栈和包清单。发布步骤在默认分支上执行，实验性 `upstream` 镜像标为预发布。 [Armbian Build One by One](https://github.com/armbian/os/blob/main/.github/workflows/complete-artifact-one-by-one.yml)
 
 ## 板级配置
 

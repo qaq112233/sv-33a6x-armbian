@@ -14,6 +14,18 @@ function prepare_root_device__sv33a6x() {
     export MKE2FS_CONFIG="${USERPATCHES_PATH}/sv33a6x-mke2fs.conf"
 }
 
+function sv33a6x_configure_logrotate() {
+    local rsyslog=/etc/logrotate.d/rsyslog
+    local diverted=/etc/sv33a6x-rsyslog.logrotate.dist
+    dpkg-divert --root "${MOUNT}" --local --rename --divert "${diverted}" --add "${rsyslog}"
+    # Keep the distribution policy for the other rsyslog files.
+    sed -E '/^[[:space:]]*\/var\/log\/(kern\.log|syslog)[[:space:]]*$/d' \
+        "${MOUNT}${diverted}" > "${MOUNT}${rsyslog}"
+    if grep -Eq '/var/log/(kern\.log|syslog)' "${MOUNT}${rsyslog}"; then
+        exit_with_error "Unexpected format in the distribution rsyslog rotation rules"
+    fi
+}
+
 function pre_umount_final_image__sv33a6x() {
     [[ ${ROOT_PART_UUID} =~ ^[0-9a-f-]{36}$ ]] || exit_with_error "Invalid root UUID"
     install -D -m 0644 "${USERPATCHES_PATH}/overlay/rk3399-sv-33a6x.dtb" \
@@ -28,6 +40,7 @@ function pre_umount_final_image__sv33a6x() {
         install -D -m 0644 "${overlay}/${config}" "${MOUNT}/${config}"
     done
     install -d -m 0755 "${MOUNT}/var/lib/logrotate"
+    sv33a6x_configure_logrotate
     install -d "${MOUNT}/boot/extlinux"
     cat > "${MOUNT}/boot/extlinux/extlinux.conf" <<CONFIG
 label Armbian-sv-33a6x
@@ -36,6 +49,4 @@ label Armbian-sv-33a6x
   fdt /boot/rk3399-sv-33a6x.dtb
   append root=UUID=${ROOT_PART_UUID} console=ttyS2,1500000 console=tty0 rw no_console_suspend consoleblank=0 fsck.fix=yes fsck.repair=yes net.ifnames=0 splash plymouth.ignore-serial-consoles
 CONFIG
-    # Armbian's generic boot script would select the FE SOM DTB.
-    rm -f "${MOUNT}/boot/boot.scr"
 }

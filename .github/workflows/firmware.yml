@@ -65,10 +65,10 @@ jobs:
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL
           df -h .
 
-      - name: Install device tree tools
+      - name: Install image tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes device-tree-compiler
+          sudo apt-get install --yes device-tree-compiler netplan.io u-boot-tools
 
       - name: Set package cache period
         id: cache-period
@@ -166,6 +166,10 @@ jobs:
             printf '刷写前请使用 SHA256SUMS 校验。构建与验证见 [Actions](%s/%s/actions/runs/%s)。\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
           } > release-notes.md
+          release_flags=()
+          if [[ $BOOT_PROFILE == upstream ]]; then
+            release_flags+=(--prerelease --latest=false)
+          fi
           gh release create "$tag" --target "$GITHUB_SHA" \
             --title "SV-33A6X $DISTRO $IMAGE_TYPE $BOOT_PROFILE" \
-            --notes-file release-notes.md -- *.img.xz SHA256SUMS build-info.txt packages.tsv
+            "${release_flags[@]}" --notes-file release-notes.md -- *.img.xz SHA256SUMS build-info.txt packages.tsv
