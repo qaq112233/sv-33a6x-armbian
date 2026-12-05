@@ -1,0 +1,5 @@
+/work/
+/dist/
+/.firmware-assets/
+/.playwright-mcp/
+__pycache__/

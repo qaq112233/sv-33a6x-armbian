@@ -1,0 +1,164 @@
+name: Build SV-33A6X firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Distribution
+        type: choice
+        options: [resolute, trixie]
+        default: resolute
+      image_type:
+        description: Image type
+        type: choice
+        options: [server, minimal]
+        default: server
+      networking:
+        description: Networking stack (auto uses NetworkManager for Server)
+        type: choice
+        options: [auto, network-manager, systemd-networkd]
+        default: auto
+      branch:
+        description: Armbian kernel branch
+        type: choice
+        options: [edge, current]
+        default: edge
+      kernel_version:
+        description: Exact upstream kernel version (blank follows the locked framework branch)
+        type: string
+        default: ''
+      boot_profile:
+        description: Bootloader profile
+        type: choice
+        options: [demo, upstream]
+        default: demo
+      require_cached_kernel:
+        description: Stop if a matching kernel package is absent from cache
+        type: boolean
+        default: false
+      publish_release:
+        description: Publish the verified image to GitHub Releases
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sv33a6x-firmware
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - name: Check out build sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      - name: Install device tree tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes device-tree-compiler
+
+      - name: Set package cache period
+        id: cache-period
+        env:
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+        run: |
+          period=locked
+          if [[ -z $KERNEL_VERSION ]]; then
+            period=$(date -u +%G-W%V)
+          fi
+          echo "period=$period" >> "$GITHUB_OUTPUT"
+
+      - name: Restore previously built Armbian packages
+        id: armbian-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: work/package-cache
+          key: armbian-packages-v1-${{ runner.arch }}-${{ hashFiles('config/armbian.commit', 'config/armbian-cve.json') }}-${{ inputs.branch }}-${{ inputs.kernel_version || 'rolling' }}-${{ steps.cache-period.outputs.period }}
+          restore-keys: |
+            armbian-packages-v1-${{ runner.arch }}-${{ hashFiles('config/armbian.commit', 'config/armbian-cve.json') }}-${{ inputs.branch }}-${{ inputs.kernel_version || 'rolling' }}-
+
+      - name: Build, verify and compress disk image
+        env:
+          KERNEL_BRANCH: ${{ inputs.branch }}
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+          BOOT_PROFILE: ${{ inputs.boot_profile }}
+          REQUIRE_CACHED_KERNEL: ${{ inputs.require_cached_kernel }}
+          DISTRO: ${{ inputs.release }}
+          IMAGE_TYPE: ${{ inputs.image_type }}
+          NETWORKING: ${{ inputs.networking }}
+        run: |
+          scripts/build-image.sh "$KERNEL_BRANCH" "$BOOT_PROFILE" "$KERNEL_VERSION" \
+            boot-assets "$REQUIRE_CACHED_KERNEL" "$DISTRO" "$IMAGE_TYPE" "$NETWORKING"
+
+      - name: Save Armbian packages
+        if: ${{ !cancelled() && steps.armbian-cache.outputs.cache-hit != 'true' && hashFiles('work/package-cache-ready') != '' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: work/package-cache
+          key: ${{ steps.armbian-cache.outputs.cache-primary-key }}
+
+      - name: Upload build and verification logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: build-logs
+          path: dist/logs/
+          retention-days: 3
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Upload verified image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: firmware
+          path: dist/release/
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    if: inputs.publish_release && github.ref_name == github.event.repository.default_branch
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: firmware
+          path: release
+
+      - name: Publish firmware
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DISTRO: ${{ inputs.release }}
+          IMAGE_TYPE: ${{ inputs.image_type }}
+          BOOT_PROFILE: ${{ inputs.boot_profile }}
+        run: |
+          sha256sum -c SHA256SUMS
+          tag="firmware-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          {
+            printf 'SV-33A6X ARM64 磁盘镜像，%s %s，启动配置为 %s。\n\n' "$DISTRO" "$IMAGE_TYPE" "$BOOT_PROFILE"
+            printf '板级设备树由 Demo 提供。Demo 启动配置使用 Demo 提供的启动区。\n\n'
+            printf '刷写前请使用 SHA256SUMS 校验。构建与验证见 [Actions](%s/%s/actions/runs/%s)。\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > release-notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" \
+            --title "SV-33A6X $DISTRO $IMAGE_TYPE $BOOT_PROFILE" \
+            --notes-file release-notes.md -- *.img.xz SHA256SUMS build-info.txt packages.tsv

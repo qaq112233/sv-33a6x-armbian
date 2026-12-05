@@ -1,0 +1,2 @@
+# Check the active RAM logs independently of the on-disk archives.
+* * * * * root /usr/sbin/logrotate --state /var/lib/logrotate/sv33a6x-ramlog.status /etc/sv33a6x-ramlog.logrotate

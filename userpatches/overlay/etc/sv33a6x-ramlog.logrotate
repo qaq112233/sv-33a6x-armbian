@@ -1,0 +1,13 @@
+/var/log/kern.log /var/log/syslog {
+    size 4M
+    rotate 2
+    compress
+    missingok
+    notifempty
+    su root syslog
+    create 0640 syslog adm
+    sharedscripts
+    postrotate
+        /usr/bin/pkill -HUP -x rsyslogd || true
+    endscript
+}
