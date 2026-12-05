@@ -14,7 +14,7 @@
 
 | 参数 | 可选值 | 默认值 |
 | --- | --- | --- |
-| 系统 | Ubuntu 26.04 `resolute`、Debian 13 `trixie` | `resolute` |
+| 系统 | Ubuntu 26.04 LTS (resolute)、Debian 13 (trixie) | Ubuntu 26.04 LTS (resolute) |
 | 镜像类型 | `server`、`minimal` | `server` |
 | 网络栈 | `auto`、`network-manager`、`systemd-networkd` | `auto` |
 | 内核分支 | `edge`、`current` | `edge` |

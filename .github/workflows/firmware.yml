@@ -4,10 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Distribution
+        description: Linux distribution (ARM64)
         type: choice
-        options: [resolute, trixie]
-        default: resolute
+        options:
+          - Ubuntu 26.04 LTS (resolute)
+          - Debian 13 (trixie)
+        default: Ubuntu 26.04 LTS (resolute)
       image_type:
         description: Image type
         type: choice
@@ -98,8 +100,13 @@ jobs:
           IMAGE_TYPE: ${{ inputs.image_type }}
           NETWORKING: ${{ inputs.networking }}
         run: |
+          case "$DISTRO" in
+            'Ubuntu 26.04 LTS (resolute)'|resolute) distro=resolute ;;
+            'Debian 13 (trixie)'|trixie) distro=trixie ;;
+            *) printf 'Unsupported distribution: %s\n' "$DISTRO" >&2; exit 1 ;;
+          esac
           scripts/build-image.sh "$KERNEL_BRANCH" "$BOOT_PROFILE" "$KERNEL_VERSION" \
-            boot-assets "$REQUIRE_CACHED_KERNEL" "$DISTRO" "$IMAGE_TYPE" "$NETWORKING"
+            boot-assets "$REQUIRE_CACHED_KERNEL" "$distro" "$IMAGE_TYPE" "$NETWORKING"
 
       - name: Save Armbian packages
         if: ${{ !cancelled() && steps.armbian-cache.outputs.cache-hit != 'true' && hashFiles('work/package-cache-ready') != '' }}
